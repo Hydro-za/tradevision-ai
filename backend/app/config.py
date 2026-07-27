@@ -2,13 +2,50 @@
 Centralized settings. All secrets come from environment variables — never
 hardcoded, never logged, never returned in any API response.
 """
+import json
+import logging
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger("tradevision")
 
 
 class Settings(BaseSettings):
     # Core
     ENVIRONMENT: str = "development"
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value):
+        """
+        pydantic-settings parses list-typed env vars as strict JSON by
+        default (e.g. CORS_ORIGINS=["https://foo.com"]). Dashboards like
+        Railway's make it very easy to instead paste a plain
+        comma-separated string (CORS_ORIGINS=https://foo.com,https://bar.com)
+        with no brackets/quotes — that either crashes startup (invalid
+        JSON) or silently keeps the previous/default value, which is
+        exactly the kind of misconfiguration that makes Starlette's
+        CORSMiddleware return 400 "Disallowed CORS origin" on every
+        OPTIONS preflight from the real frontend origin.
+
+        This accepts either a JSON array or a comma-separated string, and
+        always strips whitespace and trailing slashes so
+        "https://foo.com/" and "https://foo.com " still match the
+        browser's Origin header exactly (Starlette does an exact string
+        match, not a fuzzy one).
+        """
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped.startswith("["):
+                origins = json.loads(stripped)
+            else:
+                origins = stripped.split(",")
+        else:
+            origins = value
+
+        return [origin.strip().rstrip("/") for origin in origins if origin.strip()]
 
     # Database
     DATABASE_URL: str
@@ -59,3 +96,4 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+logger.info("CORS_ORIGINS resolved to: %s", settings.CORS_ORIGINS)
