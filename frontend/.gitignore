@@ -1,9 +1,0 @@
-node_modules/
-.next/
-out/
-.env
-.env.local
-.DS_Store
-*.tsbuildinfo
-public/sw.js
-public/workbox-*.js
